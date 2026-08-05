@@ -21,12 +21,6 @@ class ZoneType(Enum):
         return self is not ZoneType.BLOCKED
 
 
-class HubRole(Enum):
-    START = "start_hub"
-    END = "end_hub"
-    INTERMEDIATE = "hub"
-
-
 class DroneState(Enum):
     WAITING = "waiting"
     IN_TRANSIT = "in_transit"
@@ -36,7 +30,6 @@ class DroneState(Enum):
 class Zone(BaseModel):
     """A single zone (node) in the drone network."""
     name: str = Field(...)
-    role: HubRole = Field(...)
     x: int = Field(...)
     y: int = Field(...)
     zone_type: ZoneType = Field(default=ZoneType.NORMAL)
@@ -49,13 +42,16 @@ class Connection(BaseModel):
     zone_b: Zone = Field(...)
     max_link_capacity: int = Field(default=1, ge=1)
 
-    def get_connected_zone(self, zone: Zone) -> Optional[Zone]:
+    def get_other(self, zone: Zone) -> Optional[Zone]:
         """Return the zone connected to the given zone by this connection."""
         if zone == self.zone_a:
             return self.zone_b
         elif zone == self.zone_b:
             return self.zone_a
         return None
+
+    def touch(self, zone: Zone) -> bool:
+        return zone == self.zone_a or zone == self.zone_b
 
     @model_validator(mode="after")
     def validate_connection(self) -> "Connection":
@@ -75,6 +71,39 @@ class Graph(BaseModel):
         """Return the zone with the given name, or None if not found."""
         return self.zones.get(name)
 
+    def get_neighbors(self, zone: Zone) -> List[tuple[Zone, Connection]]:
+        "Return zones reachable from the given zone with connections"""
+        neighbors: List[tuple[Zone, Connection]] = []
+        for conn in self.connections:
+            if conn.touch(zone):
+                other = conn.get_other(zone)
+                if other.zone_type != ZoneType.BLOCKED:
+                    neighbors.append((other, conn))
+        return neighbors
+
+    def get_connection(self, zone_a: Zone, zone_b: Zone) -> Optional[Connection]:
+        for conn in self.connections:
+            if conn.touch(zone_a) and conn.touch(zone_b):
+                return conn
+        return None
+
+    @model_validator(mode="after")
+    def validate_start_end(self) -> "Graph":
+        if self.start_zone.name == self.end_zone.name:
+            raise ValueError(
+                "start_zone and end_zone must be different zones.")
+        if self.start_zone.name not in self.zones:
+            raise ValueError(
+                f"start_zone '{self.start_zone.name}' is not in zones.")
+        if self.end_zone.name not in self.zones:
+            raise ValueError(
+                 f"end_zone '{self.end_zone.name}' is not in zones.")
+        if not self.start_zone.zone_type.is_accessible():
+            raise ValueError("start_zone cannot be a blocked zone.")
+        if not self.end_zone.zone_type.is_accessible():
+            raise ValueError("end_zone cannot be a blocked zone.")
+        return self
+
 
 class Drone(BaseModel):
     drone_id: int = Field(ge=1)
@@ -82,4 +111,7 @@ class Drone(BaseModel):
     path: List[Zone] = Field(default_factory=list)
     state: DroneState = Field(default=DroneState.WAITING)
     in_transit_connection: Optional[Connection] = Field(default=None)
-    arrival_turn: Optional[int] = Field(default=None)
+    arrived: bool = Field(default=False)
+
+    def is_in_transit(self) -> bool:
+        return self.state is DroneState.IN_TRANSIT
