@@ -42,13 +42,11 @@ class Connection(BaseModel):
     zone_b: Zone = Field(...)
     max_link_capacity: int = Field(default=1, ge=1)
 
-    def get_other(self, zone: Zone) -> Optional[Zone]:
+    def get_other(self, zone: Zone) -> "Zone":
         """Return the zone connected to the given zone by this connection."""
         if zone == self.zone_a:
             return self.zone_b
-        elif zone == self.zone_b:
-            return self.zone_a
-        return None
+        return self.zone_a
 
     def touch(self, zone: Zone) -> bool:
         return zone == self.zone_a or zone == self.zone_b
@@ -62,10 +60,10 @@ class Connection(BaseModel):
 
 class Graph(BaseModel):
     nb_drones: int = Field(default=0, ge=0)
-    start_zone: Zone
-    end_zone: Zone
-    zones: Dict[str, Zone]
-    connections: List[Connection]
+    start_zone: Zone = Field(...)
+    end_zone: Zone = Field(...)
+    zones: Dict[str, Zone] = Field(default_factory=dict)
+    connections: List[Connection] = Field(default_factory=list)
 
     def get_zone(self, name: str) -> Optional[Zone]:
         """Return the zone with the given name, or None if not found."""
