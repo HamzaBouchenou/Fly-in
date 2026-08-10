@@ -5,7 +5,6 @@ import re
 
 class ParsingError(Exception):
     """Custom exception for parsing errors."""
-    pass
 
 
 class MapParser:
@@ -110,4 +109,47 @@ class MapParser:
             max_link_capacity=capacity
         )
 
-    
+    def parse_map(self, filepath: str):
+        """Parse a map file and return the whole graph"""
+
+        graph = Graph()
+        seen_connections: set[frozenset[str]] = set()
+        number_line_read = 0
+
+        try:
+            with open(filepath, 'r') as f:
+                lines = f.readlines()
+        except FileNotFoundError:
+            raise ParsingError(f"Error: file '{filepath}' not found")
+        except PermissionError:
+            raise ParsingError(f"Error: permission denied for '{filepath}'")
+
+        for line_num, line in enumerate(lines, start=1):
+            line = line.strip()
+            if line.startswith("#") or not line:
+                continue
+            number_line_read += 1
+            if line.startswith('nb_drones:'):
+                if number_line_read != 1:
+                    raise ParsingError(
+                        "number of drones must be defined on the first line")
+                value = line.split(":", 1)[1].strip()
+                try:
+                    nb = int(value)
+                    if nb <= 0:
+                        raise ValueError()
+                except ValueError:
+                    raise ParsingError(
+                        f"Line {line_num}: "
+                        "nb_drones must be a positive integer"
+                    )
+                graph.nb_drones = nb
+            
+
+
+            
+            
+            
+
+
+
