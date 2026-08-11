@@ -88,7 +88,11 @@ class MapParser:
             max_drones=max_drones
         )
 
-    def _parse_connection(self, rest: str, line_num: int, zones: dict[str, Zone]) -> Connection:
+    def _parse_connection(
+            self,
+            rest: str,
+            line_num: int,
+            zones: dict[str, Zone]) -> Connection:
         """Parse a line defining a connection."""
         bracket_metadata = self._parse_metadata(rest, line_num)
         rest_no_brackets = re.sub(r'\[.*?\]', '', rest).strip()

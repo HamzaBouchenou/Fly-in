@@ -69,17 +69,20 @@ class Graph(BaseModel):
         """Return the zone with the given name, or None if not found."""
         return self.zones.get(name)
 
-    def get_neighbors(self, zone: Zone) -> List[tuple[Zone, Connection]]:
+    def get_neighbors(self, zone: Zone) -> List[Zone]:
         "Return zones reachable from the given zone with connections"""
-        neighbors: List[tuple[Zone, Connection]] = []
+        neighbors: List[Zone] = []
         for conn in self.connections:
             if conn.touch(zone):
                 other = conn.get_other(zone)
                 if other.zone_type != ZoneType.BLOCKED:
-                    neighbors.append((other, conn))
+                    neighbors.append(other)
         return neighbors
 
-    def get_connection(self, zone_a: Zone, zone_b: Zone) -> Optional[Connection]:
+    def get_connection(
+            self,
+            zone_a: Zone,
+            zone_b: Zone) -> Optional[Connection]:
         for conn in self.connections:
             if conn.touch(zone_a) and conn.touch(zone_b):
                 return conn
