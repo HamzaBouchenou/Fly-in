@@ -11,41 +11,46 @@ class ParsingError(Exception):
 
 
 class MapParser:
-    def _parse_metadata(self, text: str, line_num: int) -> dict[str, str]:
-        """Parse the metadata section of the map file."""
+    def _split_metadata(
+            self,
+            text: str,
+            line_num: int) -> tuple[str, dict[str, str]]:
+        """Split a line into its body and its trailing [metadata] block.
+
+        Only a bracket block at the end of the line is metadata, so a zone
+        name may itself contain brackets (e.g. '[start] 0 0 [color=green]').
+        """
         metadata: dict[str, str] = {}
-        bracket_match = re.search(r'\[(.*?)\]', text)
-        if bracket_match:
-            meta_str = bracket_match.group(1)
-            for item in meta_str.split():
-                if '=' not in item:
-                    raise ParsingError(
-                        line_num,
-                        f"Invalid metadata"
-                        f"'{item}' (Expected key=value)"
-                    )
-                key, value = item.split('=', 1)
-                if not key or not value:
-                    raise ParsingError(
-                        line_num, f"Malformed metadata: '{item}'")
-                metadata[key.strip()] = value.strip()
-        return metadata
+        bracket_match = re.search(r'(?:^|\s)\[([^\[\]]*)\]\s*$', text)
+        if not bracket_match:
+            return text.strip(), metadata
+        for item in bracket_match.group(1).split():
+            if '=' not in item:
+                raise ParsingError(
+                    line_num,
+                    f"Invalid metadata '{item}' (Expected key=value)"
+                )
+            key, value = item.split('=', 1)
+            if not key or not value:
+                raise ParsingError(
+                    line_num, f"Malformed metadata: '{item}'")
+            metadata[key.strip()] = value.strip()
+        return text[:bracket_match.start()].strip(), metadata
 
     def _parse_zone(self, prefix: str, rest: str, line_num: int) -> Zone:
         """Parse a line defining a zone."""
 
-        bracket_metadata = self._parse_metadata(rest, line_num)
-        rest_no_brackets = re.sub(r'\[.*?\]', '', rest).strip()
+        body, bracket_metadata = self._split_metadata(rest, line_num)
 
-        parts = rest_no_brackets.split()
+        parts = body.split()
         if len(parts) != 3:
             raise ParsingError(
                 line_num,
                 f"Invalid zone definition:"
-                f"(Expected {prefix} <name> <x> <y> [metadata])"
+                f" (Expected {prefix} <name> <x> <y> [metadata])"
             )
         name = parts[0]
-        if '-' in name or ' ' in name:
+        if '-' in name:
             raise ParsingError(
                 line_num,
                 f"Zone name: '{name}' must not contain dashes or spaces."
@@ -59,6 +64,15 @@ class MapParser:
                 f"Invalid coordinates for zone '{name}':"
                 f" x and y must be integers."
             )
+        color = bracket_metadata.get('color', None)
+        if prefix in ('start_hub', 'end_hub'):
+            if bracket_metadata.get('zone') == ZoneType.BLOCKED.value:
+                raise ParsingError(
+                    line_num,
+                    f"{prefix} zone '{name}' must not be blocked."
+                )
+            return Zone(name=name, x=x, y=y, color=color)
+
         zone_type_str = bracket_metadata.get('zone', 'normal')
         try:
             zone_type = ZoneType(zone_type_str)
@@ -78,7 +92,6 @@ class MapParser:
                 "max_drones must be a positive integer."
             )
 
-        color = bracket_metadata.get('color', None)
         return Zone(
             name=name,
             x=x,
@@ -88,22 +101,42 @@ class MapParser:
             max_drones=max_drones
         )
 
+    def _register_zone(
+            self,
+            zones: dict[str, Zone],
+            zone: Zone,
+            line_num: int) -> None:
+        """Store a parsed zone, rejecting duplicate names or coordinates."""
+        if zone.name in zones:
+            raise ParsingError(
+                line_num,
+                f"Duplicate zone name '{zone.name}'"
+            )
+        for other in zones.values():
+            if (other.x, other.y) == (zone.x, zone.y):
+                raise ParsingError(
+                    line_num,
+                    f"Duplicate coordinates ({zone.x} {zone.y}) for zone"
+                    f" '{zone.name}': already used by '{other.name}'"
+                )
+        zones[zone.name] = zone
+
     def _parse_connection(
             self,
             rest: str,
             line_num: int,
             zones: dict[str, Zone]) -> Connection:
         """Parse a line defining a connection."""
-        bracket_metadata = self._parse_metadata(rest, line_num)
-        rest_no_brackets = re.sub(r'\[.*?\]', '', rest).strip()
+        body, bracket_metadata = self._split_metadata(rest, line_num)
 
-        parts = rest_no_brackets.split('-')
-        if len(parts) != 2:
+        match = re.fullmatch(r'([^\s-]+)-([^\s-]+)', body)
+        if not match:
             raise ParsingError(
                 line_num,
-                "Connection must be defined as 'zone_a - zone_b [metadata]'."
+                "Connection must be defined as 'zone_a-zone_b [metadata]'"
+                " (no spaces around the dash)."
             )
-        name_1, name_2 = parts[0].strip(), parts[1].strip()
+        name_1, name_2 = match.group(1), match.group(2)
 
         zone_a = zones.get(name_1)
         zone_b = zones.get(name_2)
@@ -145,8 +178,8 @@ class MapParser:
             lines = f.readlines()
 
         for line_num, line in enumerate(lines, start=1):
-            line = line.strip()
-            if line.startswith("#") or not line:
+            line = line.split('#', 1)[0].strip()
+            if not line:
                 continue
             number_line_read += 1
             if line.startswith('nb_drones:'):
@@ -178,14 +211,8 @@ class MapParser:
                         "Duplicate start_hub definition"
                     )
                 rest = line[len('start_hub:'):].strip()
-                zone = self._parse_zone('start_hub', rest, line_num)
-                if zone.name in zones:
-                    raise ParsingError(
-                        line_num,
-                        f"Duplicate zone name '{zone.name}'"
-                    )
-                zones[zone.name] = zone
-                start_zone = zone
+                start_zone = self._parse_zone('start_hub', rest, line_num)
+                self._register_zone(zones, start_zone, line_num)
 
             elif line.startswith('end_hub:'):
                 if end_zone is not None:
@@ -194,24 +221,13 @@ class MapParser:
                         "Duplicate end_hub definition"
                     )
                 rest = line[len('end_hub:'):].strip()
-                zone = self._parse_zone('end_hub', rest, line_num)
-                if zone.name in zones:
-                    raise ParsingError(
-                        line_num,
-                        f"Duplicate zone name '{zone.name}'"
-                    )
-                zones[zone.name] = zone
-                end_zone = zone
+                end_zone = self._parse_zone('end_hub', rest, line_num)
+                self._register_zone(zones, end_zone, line_num)
 
             elif line.startswith('hub:'):
                 rest = line[len('hub:'):].strip()
                 zone = self._parse_zone('hub', rest, line_num)
-                if zone.name in zones:
-                    raise ParsingError(
-                        line_num,
-                        f"Duplicate zone name '{zone.name}'"
-                    )
-                zones[zone.name] = zone
+                self._register_zone(zones, zone, line_num)
 
             elif line.startswith('connection:'):
                 rest = line[len('connection:'):].strip()
@@ -220,7 +236,7 @@ class MapParser:
                 if conn_key in seen_connections:
                     raise ParsingError(
                         line_num,
-                        "Duplicate connection"
+                        "Duplicate connection "
                         f"'{conn.zone_a.name}-{conn.zone_b.name}'"
                     )
                 seen_connections.add(conn_key)

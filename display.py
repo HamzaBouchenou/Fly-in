@@ -8,9 +8,10 @@ class Display:
     """Paint the simulation output with the colors declared in the map.
 
     The text itself never changes: every move keeps the ``D<id>-<place>``
-    form the subject asks for, only the destination name is wrapped in the
-    ANSI color of its zone. Colors are dropped when the output is
-    redirected, so a piped or saved run stays plain text.
+    form the subject asks for, and the whole move, drone id included, is
+    wrapped in the ANSI color of the zone it is heading to. Colors are
+    dropped when the output is redirected, so a piped or saved run stays
+    plain text.
     """
 
     COLORS = {
@@ -33,13 +34,13 @@ class Display:
         )
 
     def _paint(self, move: str) -> str:
-        """Color the destination of one move, such as ``D1-goal``."""
+        """Color one whole move, such as ``D1-goal``, drone id included."""
         drone, _, place = move.partition("-")
         zone = self.graph.zones.get(place) or self._leads_to(place)
         code = self.COLORS.get((zone.color or "").lower()) if zone else None
         if code is None:
             return move
-        return f"{drone}-\033[1;{code}m{place}\033[0m"
+        return f"\033[1;{code}m{drone}-{place}\033[0m"
 
     def _leads_to(self, connection: str) -> Optional[Zone]:
         """Return the restricted zone a connection flies toward, if any."""

@@ -36,6 +36,13 @@ class Zone(BaseModel):
     color: Optional[str] = Field(default=None)
     max_drones: int = Field(default=1, ge=1)
 
+    def __lt__(self, other: "Zone") -> bool:
+        """Order zones for the pathfinding heap: on an equal cost, a
+        priority zone comes before any other, then names decide."""
+        mine = (self.zone_type is not ZoneType.PRIORITY, self.name)
+        theirs = (other.zone_type is not ZoneType.PRIORITY, other.name)
+        return mine < theirs
+
 
 class Connection(BaseModel):
     zone_a: Zone = Field(...)

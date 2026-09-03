@@ -11,7 +11,7 @@ class PathFinder:
             graph: Graph,
             penalty: Optional[Dict[str, int]] = None
     ) -> Optional[List[Zone]]:
-        heap: List[tuple[float, str, Zone]] = []
+        heap: List[tuple[float, Zone]] = []
         parents: Dict[str, Zone] = {}
         visited: set[str] = set()
         costs: Dict[str, float] = {
@@ -19,10 +19,10 @@ class PathFinder:
         }
         penalty = penalty or {}
         costs[graph.start_zone.name] = 0
-        heapq.heappush(heap, (0, graph.start_zone.name, graph.start_zone))
+        heapq.heappush(heap, (0, graph.start_zone))
 
         while heap:
-            curr_cost, _, curr_zone = heapq.heappop(heap)
+            curr_cost, curr_zone = heapq.heappop(heap)
             if curr_zone.name in visited:
                 continue
             visited.add(curr_zone.name)
@@ -40,7 +40,7 @@ class PathFinder:
                 if new_cost < costs[neighbor.name]:
                     costs[neighbor.name] = new_cost
                     parents[neighbor.name] = curr_zone
-                    heapq.heappush(heap, (new_cost, neighbor.name, neighbor))
+                    heapq.heappush(heap, (new_cost, neighbor))
 
         return None
 
